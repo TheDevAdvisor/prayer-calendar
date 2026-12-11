@@ -49,3 +49,14 @@ def test_provisional_leap_year_gets_february_29(months):
     prov = provisional_days(months, 2027, 2028, TZ)
     assert len(prov) == 366
     assert prov["2028-02-29"] == dict(zip(PRAYERS, months[1][29]))
+
+
+def test_table_from_days_round_trips(days2026):
+    from prayer_calendar.parse import to_days
+    from prayer_calendar.year import table_from_days
+
+    months = table_from_days(days2026)
+    assert to_days(months, 2026) == days2026
+    # 2026 n'a pas de 29 février : celui du tableau recopie le 28, pour un provisoire bissextile
+    assert months[1][29] == months[1][28]
+    assert "2028-02-29" in provisional_days(months, 2026, 2028, TZ)

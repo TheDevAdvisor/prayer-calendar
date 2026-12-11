@@ -44,6 +44,21 @@ def detect_year(months, today):
     return today.year
 
 
+def table_from_days(days):
+    """Inverse de parse.to_days : le tableau par mois d'un snapshot, pour en tirer un provisoire.
+
+    Un snapshot d'année non bissextile n'a pas de 29 février : on recopie le 28, comme le fait
+    provisional_days quand le tableau Mawaqit en garde un.
+    """
+    months = [{} for _ in range(12)]
+    for key, times in days.items():
+        day = date.fromisoformat(key)
+        months[day.month - 1][day.day] = [times[p] for p in PRAYERS]
+    if 28 in months[1]:
+        months[1].setdefault(29, months[1][28])
+    return months
+
+
 def provisional_days(months, table_year, year, tz_name):
     """Horaires PROVISOIRES de `year` tirés du tableau de `table_year`.
 

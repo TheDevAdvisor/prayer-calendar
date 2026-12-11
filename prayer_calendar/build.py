@@ -1,7 +1,10 @@
 """Construit les calendriers : python -m prayer_calendar.build [--config config.yaml]
 
 Tout est calculé en mémoire avant d'écrire quoi que ce soit : si le téléchargement ou le
-parsing d'une mosquée échoue, l'exécution sort en erreur et aucun fichier n'est touché.
+parsing d'une mosquée échoue, l'exécution sort en erreur et aucun fichier n'est touché. Une
+exception : si rien d'enregistré ne couvre l'année en cours (passage d'année), le calendrier
+s'arrêterait au 31/12. On publie alors un provisoire tiré de data/, et l'exécution sort quand
+même en erreur.
 """
 
 import argparse
@@ -109,19 +112,63 @@ def prepare(mosque, cfg, root, today=None):
     snapshots = load_snapshots(folder)
     snapshots[table_year] = parse.to_days(months, table_year)
     parse.check_plausible(snapshots[table_year], tz_name)
+    source = {"name": conf.get("name"), "timezone": tz_name, "hijri_adjustment": int(conf.get("hijriAdjustment") or 0)}
+    files, status, page = _assemble(
+        mosque, cfg, root, today, snapshots=snapshots, table_year=table_year, months=months, source=source, offline=False
+    )
+    files[folder / f"{table_year}.json"] = snapshot_text(snapshots[table_year])
+    return files, status, today, page
+
+
+def prepare_offline(mosque, cfg, root, today=None):
+    """Sans Mawaqit : le calendrier refait depuis les snapshots de data/. N'écrit rien.
+
+    Prolongé en provisoire depuis le dernier snapshot si rien d'enregistré ne couvre l'année en
+    cours. main() ne publie ce résultat que dans ce cas : sinon le calendrier en ligne suffit.
+    """
+    slug = mosque["slug"]
+    snapshots = load_snapshots(root / "data" / slug)
+    if not snapshots:
+        raise ValueError(f"{slug} : aucun snapshot dans data/, rien pour refaire le calendrier")
+    # Ce que Mawaqit disait au dernier passage réussi, gardé dans status.json
+    last = _last_status(root).get(slug, {})
+    source = {
+        "name": last.get("name"),
+        "timezone": last.get("timezone") or DEFAULT_TZ,
+        "hijri_adjustment": last.get("hijri_adjustment"),
+    }
+    today = today or datetime.now(ZoneInfo(source["timezone"])).date()
+    table_year = max(snapshots)
+    months = year.table_from_days(snapshots[table_year])
+    files, status, page = _assemble(
+        mosque, cfg, root, today, snapshots=snapshots, table_year=table_year, months=months, source=source, offline=True
+    )
+    return files, status, today, page
+
+
+def _last_status(root):
+    try:
+        return json.loads((root / "docs" / "status.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def _assemble(mosque, cfg, root, today, *, snapshots, table_year, months, source, offline):
+    """Calendrier, statut et horaires de la page, à partir des snapshots. N'écrit rien.
+
+    `months` est le tableau de `table_year` dont on tire le provisoire si l'année en cours manque.
+    `source` porte ce que dit Mawaqit : nom, fuseau, ajustement hégirien.
+    """
+    slug = mosque["slug"]
+    tz_name = source["timezone"]
     all_days = {d: t for y in sorted(snapshots) for d, t in snapshots[y].items()}
 
     # Tableau de l'an dernier et rien de réel pour cette année : on prolonge sans rien enregistrer.
     # Dès que la mosquée publie, le vrai snapshot existe et le provisoire disparaît.
     provisional = table_year < today.year and today.year not in snapshots
     if provisional:
-        log.warning(
-            "%s : tableau %s pas encore publié, calendrier %s PROVISOIRE reporté depuis %s",
-            slug,
-            today.year,
-            today.year,
-            table_year,
-        )
+        why = "Mawaqit illisible" if offline else f"tableau {today.year} pas encore publié"
+        log.warning("%s : %s, calendrier %s PROVISOIRE reporté depuis %s", slug, why, today.year, table_year)
         all_days.update(year.provisional_days(months, table_year, today.year, tz_name))
 
     first = (week_of(today) - timedelta(weeks=WEEKS_BEFORE)).isoformat()
@@ -132,43 +179,44 @@ def prepare(mosque, cfg, root, today=None):
     rcfg = cfg["ramadan"]
     adjustment = rcfg["hijri_adjustment"]
     if adjustment is None:
-        adjustment = int(conf.get("hijriAdjustment") or 0)
+        adjustment = source["hijri_adjustment"] or 0
 
     def ramadan_day(d):
         return ramadan.is_ramadan(d, adjustment, rcfg["overrides"])
 
     events = ics.make_events(mosque.get("uid_prefix") or slug, days, cfg, tz_name, ramadan_day)
-    calendar_name = mosque.get("calendar_name") or conf.get("name") or slug
+    calendar_name = mosque.get("calendar_name") or source["name"] or slug
     ramadan_used = []
     if rcfg["enabled"]:
         dates = [date.fromisoformat(d) for d in days]
         ramadan_used = ramadan.ramadan_ranges(dates, adjustment, rcfg["overrides"])
 
-    files = {
-        folder / f"{table_year}.json": snapshot_text(snapshots[table_year]),
-        root / mosque["output"]: ics.render(events, calendar_name, tz_name, cfg),
-    }
+    files = {root / mosque["output"]: ics.render(events, calendar_name, tz_name, cfg)}
     status = {
-        "name": conf.get("name"),
+        "name": source["name"],
         "calendar_name": calendar_name,
         "ics": mosque["output"],
         "table_year": table_year,
         "provisional": provisional,
+        "offline": offline,  # Mawaqit illisible : refait depuis data/
         "snapshots": sorted(snapshots),
         "events": len(events),
         "first_date": min(days),
         "last_date": max(days),
         "ramadan": [{"start": s.isoformat(), "end": e.isoformat()} for s, e in ramadan_used],
+        # Valeurs Mawaqit, relues par prepare_offline si la page devient illisible
+        "timezone": tz_name,
+        "hijri_adjustment": source["hijri_adjustment"],
     }
     # Pour la page : les horaires à partir du lundi, que le navigateur affiche pour « aujourd'hui »
     week = week_of(today).isoformat()
     page = {
-        "source": mosque.get("source_name") or conf.get("name") or slug,
+        "source": mosque.get("source_name") or source["name"] or slug,
         "url": mosque["url"],
         "tz": tz_name,
         "days": {d: [t[p] for p in parse.PRAYERS] for d, t in sorted(all_days.items()) if d >= week},
     }
-    return files, status, today, page
+    return files, status, page
 
 
 def _template(name):
@@ -321,28 +369,45 @@ def main(argv=None):
     root = config_path.parent
     cfg = load_config(config_path)
 
-    files, statuses, entries, failed = {}, {}, [], False
+    files, statuses, entries = {}, {}, []
+    failed = stuck = False
     for mosque in cfg["mosques"]:
+        slug = mosque.get("slug")
         try:
-            mosque_files, status, today, page = prepare(mosque, cfg, root, args.today)
+            result = prepare(mosque, cfg, root, args.today)
         except Exception:
-            log.exception("%s : échec, aucun fichier modifié", mosque.get("slug"))
+            log.exception("%s : échec de la lecture Mawaqit", slug)
             failed = True
-            continue
+            try:
+                result = prepare_offline(mosque, cfg, root, args.today)
+            except Exception:
+                log.exception("%s : calendrier impossible à refaire depuis data/", slug)
+                stuck = True
+                continue
+        mosque_files, status, today, page = result
         files.update(mosque_files)
-        statuses[mosque["slug"]] = status
+        statuses[slug] = status
         entries.append((status, today, page))
         log.info(
-            "%s : tableau %s, %s événements du %s au %s, Ramadan %s",
-            mosque["slug"],
+            "%s : tableau %s%s, %s événements du %s au %s, Ramadan %s",
+            slug,
             status["table_year"],
+            " (depuis data/)" if status["offline"] else "",
             status["events"],
             status["first_date"],
             status["last_date"],
             status["ramadan"] or "hors période",
         )
-    if failed:
+
+    # Après un échec, on ne touche à rien tant que le calendrier en ligne couvre l'année en cours.
+    # Sinon (passage d'année, Mawaqit illisible) il s'arrêterait le 31/12 : on publie le provisoire
+    # tiré de data/, et l'exécution sort quand même en erreur pour que GitHub prévienne.
+    rescue = not stuck and any(s["offline"] and s["provisional"] for s in statuses.values())
+    if failed and not rescue:
+        log.error("Aucun fichier modifié : le dernier calendrier publié reste en ligne")
         return 1
+    if failed:
+        log.error("Mawaqit illisible : calendrier PROVISOIRE refait depuis data/ et publié")
 
     docs = root / "docs"
     files[docs / "status.json"] = json.dumps(statuses, indent=2, ensure_ascii=False) + "\n"
@@ -352,7 +417,7 @@ def main(argv=None):
         if write_if_changed(path, content):
             log.info("Mis à jour : %s", path.relative_to(root))
     log.info("Exécution terminée le %s", datetime.now(ZoneInfo(DEFAULT_TZ)).isoformat("T", "seconds"))
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

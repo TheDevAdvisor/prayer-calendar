@@ -212,3 +212,50 @@ def test_table_2026_read_on_2027_01_02_gives_a_provisional_2027(project, serve, 
     assert (status["table_year"], status["provisional"]) == (2027, False)
     assert status["snapshots"] == [2026, 2027]
     assert fajr_utc(project, "20270328") == "04:05"
+
+
+def test_mawaqit_down_on_new_year_publishes_a_provisional_from_data(project, serve, ivry, caplog):
+    serve[URL] = page(ivry)
+    run(project, "2026-12-19")
+    snapshot_2026 = (project / f"data/{SLUG}/2026.json").read_bytes()
+
+    # 2 janvier, page illisible : sans repli, le calendrier s'arrêterait au 31/12
+    serve[URL] = "<html>page refaite</html>"
+    assert run(project, "2027-01-02") == 1  # le run reste rouge, GitHub prévient
+    assert "PROVISOIRE refait depuis data/" in caplog.text
+    assert sorted(p.name for p in (project / f"data/{SLUG}").iterdir()) == ["2026.json"]
+    assert (project / f"data/{SLUG}/2026.json").read_bytes() == snapshot_2026
+
+    status = status_of(project)
+    assert (status["table_year"], status["provisional"], status["offline"]) == (2026, True, True)
+    assert (status["first_date"], status["last_date"]) == ("2026-10-26", "2027-12-31")
+    assert status["ramadan"] == [{"start": "2027-02-08", "end": "2027-03-08"}]
+    # Nom, fuseau et ajustement hégirien relus dans le status.json du dernier passage réussi
+    assert (status["name"], status["timezone"], status["hijri_adjustment"]) == (ivry["name"], "Europe/Paris", 0)
+    assert fajr_utc(project, "20270328") == "04:07"
+
+    # Mawaqit revient, toujours avec le tableau 2026 : même provisoire, octet pour octet
+    offline_ics = (project / ICS).read_bytes()
+    serve[URL] = page(ivry)
+    assert run(project, "2027-01-02") == 0
+    assert (project / ICS).read_bytes() == offline_ics
+    assert status_of(project)["offline"] is False
+
+
+def test_mawaqit_down_overwrites_nothing_when_the_new_year_is_already_stored(project, serve, ivry):
+    # 2027 publié et enregistré en décembre : le calendrier en ligne couvre déjà l'année
+    serve[URL] = page(ivry)
+    run(project, "2026-12-19")
+    serve[URL] = page(table_2027(ivry))
+    run(project, "2026-12-20")
+    before = snapshot_of(project)
+
+    serve[URL] = requests.ConnectionError("Mawaqit injoignable")
+    assert run(project, "2027-01-02") == 1
+    assert snapshot_of(project) == before
+
+
+def test_mawaqit_down_with_nothing_in_data_writes_nothing(project, serve):
+    serve[URL] = requests.ConnectionError("Mawaqit injoignable")
+    assert run(project, "2027-01-02") == 1
+    assert sorted(str(p) for p in snapshot_of(project)) == ["config.yaml"]
