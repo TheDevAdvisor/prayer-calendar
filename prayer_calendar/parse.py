@@ -9,9 +9,10 @@ from zoneinfo import ZoneInfo
 PRAYERS = ("fajr", "shuruq", "dhuhr", "asr", "maghrib", "isha")
 
 # Plus gros écart toléré d'un jour à l'autre, mesuré en UTC pour ignorer les changements d'heure.
-# Un vrai tableau bouge de 1 à 3 min par jour, mais celui de la GMP change de convention au
-# 1er décembre 2026 (Fajr recule de 14 min, Isha avance de 11 min) : il faut de la marge.
-MAX_DAILY_SHIFT = 30
+# Un vrai tableau bouge de 3 min par jour au plus (GMP et Ivry 2026). La marge laisse passer un
+# changement de convention comme celui que la GMP avait prévu au 1er décembre 2026 (Fajr -14 min,
+# Isha +11 min, retiré le 30/11), mais plus une faute de frappe de 20 min sur un seul jour.
+MAX_DAILY_SHIFT = 15
 
 _MARKER = re.compile(r"\b(?:let|var|const)\s+confData\s*=\s*(?=\{)")
 _TIME = re.compile(r"^(\d{1,2}):(\d{2})$")

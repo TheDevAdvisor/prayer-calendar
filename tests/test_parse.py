@@ -103,7 +103,7 @@ def test_real_table_is_plausible_across_clock_changes(days2026):
 
 
 def test_gmp_december_jump_is_tolerated(days2026):
-    # Vrai tableau GMP 2026 : au 1er décembre, Fajr recule de 14 min et Isha avance de 11 min
+    # Changement prévu par la GMP au 1er décembre 2026, puis retiré : Fajr -14 min, Isha +11 min
     for key in (k for k in days2026 if k >= "2026-12-01"):
         days2026[key]["fajr"] = _shift(days2026[key]["fajr"], -14)
         days2026[key]["isha"] = _shift(days2026[key]["isha"], 11)
@@ -130,6 +130,8 @@ def _swap_maghrib_isha(days):
         (lambda days: [t.update(isha=_shift(t["isha"], -720)) for t in days.values()], "2026-01-01 : horaires dans le désordre"),
         # Un seul Asr décalé de 40 min
         (lambda days: days["2026-06-15"].update(asr=_shift(days["2026-06-15"]["asr"], 40)), "2026-06-15 : asr"),
+        # Un seul Fajr saisi 20 min trop tard (passait avec l'ancienne marge de 30 min)
+        (lambda days: days["2026-10-15"].update(fajr=_shift(days["2026-10-15"]["fajr"], 20)), "2026-10-15 : fajr"),
         # Juillet resté à l'heure d'hiver
         (lambda days: [t.update({p: _shift(v, -60) for p, v in t.items()}) for k, t in days.items() if k[5:7] == "07"], "2026-07-01 : fajr"),
     ],
