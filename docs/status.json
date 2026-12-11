@@ -5,12 +5,15 @@
     "ics": "docs/prieres.ics",
     "table_year": 2026,
     "provisional": false,
+    "offline": false,
     "snapshots": [
       2026
     ],
     "events": 440,
     "first_date": "2026-10-05",
     "last_date": "2026-12-31",
-    "ramadan": []
+    "ramadan": [],
+    "timezone": "Europe/Paris",
+    "hijri_adjustment": 0
   }
 }
