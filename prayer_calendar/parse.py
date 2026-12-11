@@ -1,4 +1,4 @@
-"""Extraction de `let confData = {...};` et normalisation du tableau annuel."""
+"""Extraction de `let confData = {...};` (ou `var`, selon la page) et normalisation du tableau annuel."""
 
 import calendar
 import json
@@ -13,7 +13,7 @@ PRAYERS = ("fajr", "shuruq", "dhuhr", "asr", "maghrib", "isha")
 # 1er décembre 2026 (Fajr recule de 14 min, Isha avance de 11 min) : il faut de la marge.
 MAX_DAILY_SHIFT = 30
 
-_MARKER = re.compile(r"\blet\s+confData\s*=\s*(?=\{)")
+_MARKER = re.compile(r"\b(?:let|var|const)\s+confData\s*=\s*(?=\{)")
 _TIME = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 
@@ -25,7 +25,7 @@ def extract_conf_data(html):
     """Lit l'objet confData par comptage d'accolades, en ignorant celles des chaînes."""
     match = _MARKER.search(html)
     if not match:
-        raise ParseError("« let confData = { » introuvable dans la page")
+        raise ParseError("« confData = { » introuvable dans la page")
     start = match.end()
     depth, quote, escaped = 0, None, False
     for i in range(start, len(html)):

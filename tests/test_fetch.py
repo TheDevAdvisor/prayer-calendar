@@ -1,7 +1,7 @@
 import pytest
 import requests
 
-from prayer_calendar.fetch import fetch_page
+from prayer_calendar.fetch import fetch_page, widget_url
 
 
 class FakeResponse:
@@ -33,6 +33,27 @@ def test_retries_then_succeeds():
     assert call["timeout"] == 30
     assert call["headers"]["User-Agent"].startswith("Mozilla/5.0")
     assert call["headers"]["Accept-Language"].startswith("fr-FR")
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://mawaqit.net/fr/grande-mosquee-de-paris", "https://mawaqit.net/fr/w/grande-mosquee-de-paris"),
+        ("https://mawaqit.net/en/x/", "https://mawaqit.net/en/w/x"),
+        ("https://www.mawaqit.net/fr/x", "https://www.mawaqit.net/fr/w/x"),
+        ("https://mawaqit.net/fr/w/x", "https://mawaqit.net/fr/w/x"),
+        ("https://mawaqit.net/fr/m/x", "https://mawaqit.net/fr/m/x"),
+        ("https://example.org/fr/x", "https://example.org/fr/x"),
+    ],
+)
+def test_widget_url(url, expected):
+    assert widget_url(url) == expected
+
+
+def test_fetches_the_widget_of_the_configured_page():
+    session = FakeSession(FakeResponse(200, b"ok"))
+    fetch_page("https://mawaqit.net/fr/grande-mosquee-de-paris", session, lambda _: None)
+    assert session.calls[0]["url"] == "https://mawaqit.net/fr/w/grande-mosquee-de-paris"
 
 
 def test_gives_up_after_two_retries():

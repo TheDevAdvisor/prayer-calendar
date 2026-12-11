@@ -30,6 +30,12 @@ def test_extract_leaves_strings_alone_when_json_is_already_valid():
     assert extract_conf_data('<script>let confData = {"s": "a, }"};</script>') == {"s": "a, }"}
 
 
+@pytest.mark.parametrize("keyword", ["let", "var", "const"])
+def test_extract_accepts_any_declaration(keyword):
+    # Le widget Mawaqit déclare `var confData`, l'ancienne page principale `let confData`
+    assert extract_conf_data(f'<script>\n    {keyword} confData = {{"a": 1}};</script>') == {"a": 1}
+
+
 @pytest.mark.parametrize(
     "page",
     [

@@ -8,7 +8,7 @@ Les horaires de prière publiés en calendrier ICS auquel on s'abonne depuis App
 
 ## Fonctionnement
 
-Chaque nuit, une GitHub Action lit la page publique Mawaqit de la mosquée, déduit l'année du tableau grâce au passage à l'heure d'été, enregistre le tableau dans `data/<slug>/<année>.json` puis régénère `docs/prieres.ics`, que GitHub Pages sert tel quel.
+Chaque nuit, une GitHub Action lit la page publique Mawaqit de la mosquée (en fait son widget, `mawaqit.net/fr/w/<slug>` : depuis décembre 2026 la page principale ne sert plus les horaires qu'en bloc chiffré), déduit l'année du tableau grâce au passage à l'heure d'été, enregistre le tableau dans `data/<slug>/<année>.json` puis régénère `docs/prieres.ics`, que GitHub Pages sert tel quel.
 
 Le calendrier remonte à 9 semaines avant le lundi courant (au moins 60 jours) et va jusqu'au bout de ce qui est publié, en piochant dans tous les snapshots. Tout est calé sur le lundi : sans correction de la mosquée, les fichiers ne changent qu'une fois par semaine, et les autres nuits l'Action ne commite rien. GitHub retarde ou saute parfois un run planifié (c'est arrivé le lundi 23/11/2026), et la nuit suivante rattrape. Quand la mosquée publiera l'année suivante, elle s'ajoutera sans couper l'année en cours. Si au 1er janvier la mosquée affiche encore le tableau de l'an dernier, l'année en cours est servie en provisoire (`"provisional": true` dans `status.json`) : chaque horaire est reporté au même instant UTC, donc le changement d'heure tombe au bon jour. Rien n'est enregistré dans `data/`, et le vrai tableau prend la place dès sa publication. Le vendredi, Dhuhr s'affiche comme Jumu'a (même horaire), et pendant le Ramadan on ajoute l'Imsak et l'Iftar.
 
